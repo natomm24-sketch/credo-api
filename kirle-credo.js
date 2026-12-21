@@ -1,6 +1,7 @@
 const crypto = require('crypto');
+const querystring = require('node:querystring');
 
-const DEFAULT_API_BASE = 'https://openapigateway.credo.ge';
+const CREDO_WIDGET_URL = 'https://ganvadeba.credo.ge/widget_api/index.php';
 const DEFAULT_STOREFRONT = 'https://kirle.ge';
 const ALLOWED_ORIGINS = new Set([
   'https://kirle.ge',
@@ -12,21 +13,11 @@ function envValue(env, name) {
   return String(env[name] || '').trim();
 }
 
-function credentialsFromEnv(env) {
-  const clientId = envValue(env, 'CREDO_KIRLE_CLIENT_ID');
-  const clientSecret = envValue(env, 'CREDO_KIRLE_CLIENT_SECRET');
-  if (clientId && clientSecret) return { clientId, clientSecret };
-
-  const combined = envValue(env, 'CREDO_KIRLE_CLIENT_CREDENTIALS');
-  const separator = combined.indexOf(':');
-  if (separator > 0 && separator < combined.length - 1) {
-    return {
-      clientId: combined.slice(0, separator),
-      clientSecret: combined.slice(separator + 1),
-    };
-  }
-
-  throw new Error('Kirle Credo credentials are not configured');
+function secretFromEnv(env) {
+  const secret = envValue(env, 'CREDO_KIRLE_SECRET')
+    || envValue(env, 'CREDO_KIRLE_CLIENT_CREDENTIALS');
+  if (!secret) throw new Error('Kirle Credo secret is not configured');
+  return secret;
 }
 
 function shopIdFor(method, env) {
@@ -38,9 +29,9 @@ function shopIdFor(method, env) {
   return shopId;
 }
 
-function cleanApiBase(value) {
-  const parsed = new URL(value || DEFAULT_API_BASE);
-  if (parsed.protocol !== 'https:') throw new Error('Credo API must use HTTPS');
+function cleanStorefront(value) {
+  const parsed = new URL(value || DEFAULT_STOREFRONT);
+  if (parsed.protocol !== 'https:') throw new Error('KIRLE storefront must use HTTPS');
   return parsed.origin;
 }
 
@@ -66,13 +57,6 @@ function isAllowedKirleOrigin(req) {
 }
 
 function publicMessage(error) {
-  const status = error?.response?.status;
-  const payload = error?.response?.data;
-  const validation = Array.isArray(payload?.validationErrors)
-    ? payload.validationErrors.filter(Boolean).join(' ')
-    : '';
-  const message = validation || payload?.detailsMessage || payload?.message;
-  if (status && message) return String(message).slice(0, 300);
   if (error?.message === 'Credo returned an unsafe redirect URL') return error.message;
   return 'Credo-ს სერვისთან დაკავშირება ვერ მოხერხდა. სცადე მოგვიანებით.';
 }
@@ -92,9 +76,23 @@ function normalizeItems(items) {
   });
 }
 
-async function verifiedOrder(items, http, storefront) {
+function addDelivery(products, deliveryZone) {
+  const deliveryInTetri = deliveryZone === 'region' ? 1100 : 800;
+  const result = products.map((product) => ({ ...product }));
+  const target = result[0];
+  if (target.amount > 1) {
+    result.splice(0, 1,
+      { ...target, amount: 1, price: target.price + deliveryInTetri },
+      { ...target, amount: target.amount - 1 });
+  } else {
+    target.price += deliveryInTetri;
+  }
+  return result;
+}
+
+async function verifiedProducts(items, deliveryZone, http, storefront) {
   const normalized = normalizeItems(items);
-  const lines = await Promise.all(normalized.map(async (item) => {
+  const products = await Promise.all(normalized.map(async (item) => {
     const response = await http.get(`${storefront}/products/${encodeURIComponent(item.handle)}.js`, {
       headers: { Accept: 'application/json' },
       timeout: 10000,
@@ -104,110 +102,65 @@ async function verifiedOrder(items, http, storefront) {
     if (!variant || variant.available === false) throw new Error('Product is unavailable');
     const unitPrice = Number(variant.price);
     if (!Number.isInteger(unitPrice) || unitPrice < 1) throw new Error('Invalid product price');
+    const rawTitle = [product.title, variant.title === 'Default Title' ? '' : variant.title]
+      .filter(Boolean).join(' - ');
     return {
-      title: [product.title, variant.title === 'Default Title' ? '' : variant.title].filter(Boolean).join(' — '),
-      quantity: item.quantity,
-      lineTotal: unitPrice * item.quantity,
+      id: item.variantId,
+      title: rawTitle.replace(/[^\x20-\x7E]/g, '').trim() || 'Product',
+      amount: item.quantity,
+      price: unitPrice,
+      type: 0,
     };
   }));
-
-  const subtotal = lines.reduce((sum, line) => sum + line.lineTotal, 0);
-  return {
-    productsName: lines.map((line) => `${line.title} × ${line.quantity}`).join(', ').slice(0, 500),
-    totalPrice: subtotal / 100,
-  };
+  return addDelivery(products, deliveryZone);
 }
 
-function responseData(payload) {
-  if (payload?.state && Number(payload.state) !== 0) {
-    const error = new Error(payload.detailsMessage || payload.message || 'Credo request failed');
-    error.response = { status: 400, data: payload };
-    throw error;
-  }
-  return payload?.data || {};
+function redirectFromResponse(response) {
+  const refresh = response.headers?.refresh;
+  return response.headers?.location
+    || (refresh?.includes('url=') ? refresh.split('url=')[1] : null)
+    || response.data?.URL
+    || response.data?.data?.URL
+    || null;
 }
 
-function createKirleCredoClient({ http, env = process.env, now = Date.now }) {
-  const apiBase = cleanApiBase(envValue(env, 'CREDO_KIRLE_API_BASE') || DEFAULT_API_BASE);
-  const storefront = cleanApiBase(envValue(env, 'KIRLE_STOREFRONT_URL') || DEFAULT_STOREFRONT);
-  let tokenCache = null;
+function createKirleCredoClient({ http, env = process.env }) {
+  const storefront = cleanStorefront(envValue(env, 'KIRLE_STOREFRONT_URL') || DEFAULT_STOREFRONT);
 
-  async function token() {
-    if (tokenCache && tokenCache.expiresAt > now() + 30000) return tokenCache.value;
-    const credentials = credentialsFromEnv(env);
-    const response = await http.post(`${apiBase}/open-api-auth/api/v1/token`, credentials, {
-      headers: { 'Content-Type': 'application/json' },
-      timeout: 12000,
+  async function start({ method, items, deliveryZone }) {
+    if (!['installment', 'dakavi'].includes(method)) throw new Error('Invalid Credo payment method');
+    const products = await verifiedProducts(items, deliveryZone, http, storefront);
+    const secret = secretFromEnv(env);
+    const orderCode = `KIRLE_${Date.now()}`;
+    const hashSource = products
+      .map((product) => `${product.id}${product.title}${product.amount}${product.price}0`)
+      .join('') + secret;
+    const data = {
+      merchantId: shopIdFor(method, env),
+      orderCode,
+      check: crypto.createHash('md5').update(hashSource).digest('hex'),
+      installmentLength: method === 'dakavi' ? 8 : 4,
+    };
+    products.forEach((product, index) => {
+      data[`products[${index}][id]`] = product.id;
+      data[`products[${index}][title]`] = product.title;
+      data[`products[${index}][amount]`] = product.amount;
+      data[`products[${index}][price]`] = product.price;
+      data[`products[${index}][type]`] = 0;
     });
-    const value = response.data?.data?.token;
-    if (!value) throw new Error('Credo token response is invalid');
-    const expires = Math.max(60, Number(response.data?.data?.expires) || 3600);
-    tokenCache = { value, expiresAt: now() + expires * 1000 };
-    return value;
-  }
 
-  async function request(method, path, body) {
-    const accessToken = await token();
-    const response = await http({
-      method,
-      url: `${apiBase}${path}`,
-      data: body,
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        'Content-Type': 'application/json',
-      },
+    const response = await http.post(CREDO_WIDGET_URL, querystring.stringify(data), {
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      maxRedirects: 0,
+      validateStatus: () => true,
       timeout: 15000,
     });
-    return responseData(response.data);
+    const redirectUrl = safeCredoRedirect(redirectFromResponse(response));
+    if (!redirectUrl) throw new Error('Credo redirect response is invalid');
+    return { orderCode, redirectUrl };
   }
 
-  async function start({ method, personalNumber, items, deliveryZone }) {
-    if (!['installment', 'dakavi'].includes(method)) throw new Error('Invalid Credo payment method');
-    const normalizedPersonalNumber = String(personalNumber || '').replace(/\D/g, '');
-    if (!/^\d{11}$/.test(normalizedPersonalNumber)) throw new Error('Invalid personal number');
-    const order = await verifiedOrder(items, http, storefront);
-    const deliveryPrice = deliveryZone === 'region' ? 11 : 8;
-    const orderCode = `KIRLE-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
-    const application = await request('post', '/open-api-installment/api/v1/installments/order', {
-      shopId: shopIdFor(method, env),
-      orderCode,
-      personalNumber: normalizedPersonalNumber,
-      productsName: order.productsName,
-      totalPrice: order.totalPrice + deliveryPrice,
-      lang: 'ka',
-    });
-    if (!application.orderId) throw new Error('Credo order response is invalid');
-    const otp = await request('post', '/open-api-installment/api/v1/installments/otp-send', {
-      orderId: application.orderId,
-      lang: 'ka',
-    });
-    return {
-      orderId: application.orderId,
-      orderCode,
-      mobileNumber: otp.mobileNumber || null,
-      redirectUrl: safeCredoRedirect(otp.redirectUrl),
-      requiresOtp: !otp.redirectUrl,
-    };
-  }
-
-  async function confirm({ orderId, otpCode }) {
-    const normalizedOrderId = String(orderId || '').trim();
-    const normalizedOtp = String(otpCode || '').replace(/\D/g, '');
-    if (!/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(normalizedOrderId)) throw new Error('Invalid Credo order');
-    if (!/^\d{4,8}$/.test(normalizedOtp)) throw new Error('Invalid OTP');
-    const result = await request('post', '/open-api-installment/api/v1/installments/otp-confirm', {
-      orderId: normalizedOrderId,
-      otpCode: Number(normalizedOtp),
-      lang: 'ka',
-    });
-    return {
-      status: result.status || null,
-      reason: result.reason || null,
-      redirectUrl: safeCredoRedirect(result.redirectUrl),
-    };
-  }
-
-  return { start, confirm };
+  return { start };
 }
 
 function registerKirleCredoRoutes(app, { http, env = process.env } = {}) {
@@ -226,23 +179,13 @@ function registerKirleCredoRoutes(app, { http, env = process.env } = {}) {
       return res.status(configurationError ? 503 : 502).json({ error: publicMessage(error) });
     }
   });
-
-  app.post('/api/kirle/credo/confirm', guard, async (req, res) => {
-    try {
-      return res.json(await client.confirm(req.body || {}));
-    } catch (error) {
-      const configurationError = /not configured|Invalid CREDO_KIRLE/.test(error.message);
-      console.error('KIRLE CREDO CONFIRM ERROR:', error.response?.status || error.message);
-      return res.status(configurationError ? 503 : 502).json({ error: publicMessage(error) });
-    }
-  });
 }
 
 module.exports = {
   createKirleCredoClient,
-  credentialsFromEnv,
   registerKirleCredoRoutes,
   safeCredoRedirect,
+  secretFromEnv,
   shopIdFor,
 };
 
