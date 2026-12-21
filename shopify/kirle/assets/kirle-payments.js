@@ -26,21 +26,12 @@
   const apiPost=async(root,path,body)=>{const response=await fetch(`${root.dataset.kpApiBase}${path}`,{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify(body)});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||'Credo-ს სერვისთან დაკავშირება ვერ მოხერხდა.');return data;};
   const validate=dialog=>{
     let valid=true;
-    dialog.querySelectorAll('[data-kp-field]').forEach(field=>{const value=field.value.trim();let bad=!value;if(field.dataset.kpField==='phone'&&value)bad=!/^5\d{8}$/.test(value.replace(/\D/g,''));if(field.dataset.kpField==='personalNumber'&&value)bad=!/^\d{11}$/.test(value.replace(/\D/g,''));field.setAttribute('aria-invalid',String(bad));if(bad)valid=false;});
-    const consent=dialog.querySelector('[data-kp-consent]');if(consent&&!consent.checked){consent.setAttribute('aria-invalid','true');valid=false;}else if(consent)consent.setAttribute('aria-invalid','false');
+    dialog.querySelectorAll('[data-kp-field]').forEach(field=>{const value=field.value.trim();let bad=!value;if(field.dataset.kpField==='phone'&&value)bad=!/^5\d{8}$/.test(value.replace(/\D/g,''));field.setAttribute('aria-invalid',String(bad));if(bad)valid=false;});
     const error=dialog.querySelector('[data-kp-error]');if(error)error.textContent=valid?'':'გთხოვ, სწორად შეავსე ყველა სავალდებულო ველი.';
     return valid;
   };
   const continuePayment=async(root,dialog,button)=>{
     const method=dialog.dataset.kpDialog;
-    if(isCredoMethod(method)&&dialog.dataset.kpOrderId){
-      const otp=dialog.querySelector('[data-kp-otp-code]')?.value.replace(/\D/g,'')||'';
-      const error=dialog.querySelector('[data-kp-error]');
-      if(!/^\d{4,8}$/.test(otp)){error.textContent='შეიყვანე SMS-ით მიღებული სწორი კოდი.';return;}
-      const original=button.innerHTML;button.disabled=true;button.textContent='მოწმდება…';
-      try{const result=await apiPost(root,'/confirm',{orderId:dialog.dataset.kpOrderId,otpCode:otp});if(result.redirectUrl){window.location.assign(safeCredoRedirect(result.redirectUrl));return;}error.textContent=result.reason||'განაცხადი მიღებულია. გადამისამართებას Credo Bank არ აბრუნებს.';}
-      catch(err){error.textContent=err.message||'დაფიქსირდა შეცდომა.';}finally{button.disabled=false;button.innerHTML=original;}return;
-    }
     if(!validate(dialog)||button.disabled)return;
     const items=itemsFor(root),variant=selectedVariant(root),error=dialog.querySelector('[data-kp-error]');
     if(root.context.mode==='product'&&(!variant||!variant.available)){error.textContent='არჩეული პროდუქტი ამჟამად არ არის მარაგში.';return;}
@@ -52,14 +43,9 @@
       }
       const fields={};dialog.querySelectorAll('[data-kp-field]').forEach(field=>fields[field.dataset.kpField]=field.value.trim());
       if(isCredoMethod(method)){
-        const result=await apiPost(root,'/start',{method:method==='split'?'dakavi':'installment',personalNumber:fields.personalNumber,deliveryZone:fields.region==='თბილისი'?'tbilisi':'region',items:items.map(item=>({handle:item.handle,variantId:String(item.id),quantity:item.quantity}))});
+        const result=await apiPost(root,'/start',{method:method==='split'?'dakavi':'installment',deliveryZone:fields.region==='თბილისი'?'tbilisi':'region',items:items.map(item=>({handle:item.handle,variantId:String(item.id),quantity:item.quantity}))});
         if(result.redirectUrl){window.location.assign(safeCredoRedirect(result.redirectUrl));return;}
-        dialog.dataset.kpOrderId=result.orderId;
-        dialog.querySelector('[data-kp-otp]').hidden=false;
-        const copy=dialog.querySelector('[data-kp-otp-copy]');if(copy&&result.mobileNumber)copy.textContent=`SMS კოდი გაიგზავნა ნომერზე ${result.mobileNumber}.`;
-        dialog.querySelector('[data-kp-otp-code]')?.focus();
-        const label=dialog.querySelector('[data-kp-continue-label]');if(label)label.textContent='SMS კოდის დადასტურება';
-        button.disabled=false;button.innerHTML=original;return;
+        throw new Error('Credo-ს გადამისამართების ბმული ვერ მივიღეთ.');
       }
       const labels={card:'ბარათით გადახდა',cod:'კურიერთან გადახდა'};
       const update=await fetch('/cart/update.js',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify({attributes:{'გადახდის სასურველი მეთოდი':labels[method],'მომხმარებელი':fields.name,'ტელეფონი':fields.phone,'რეგიონი':fields.region,'მისამართი':fields.address}})});
@@ -69,12 +55,13 @@
   };
   document.querySelectorAll('[data-kirle-payments]').forEach(root=>{
     try{root.context=JSON.parse(root.querySelector('[data-kp-context]').textContent);}catch(_){return;}
-    root.querySelectorAll('[data-kp-open]').forEach(trigger=>trigger.addEventListener('click',()=>{const dialog=root.querySelector(`[data-kp-dialog="${trigger.dataset.kpOpen}"]`);if(!dialog)return;delete dialog.dataset.kpOrderId;const otp=dialog.querySelector('[data-kp-otp]');if(otp)otp.hidden=true;const otpCode=dialog.querySelector('[data-kp-otp-code]');if(otpCode)otpCode.value='';renderOrder(root,dialog);dialog.showModal();document.body.classList.add('kp-open');}));
+    root.querySelectorAll('[data-kp-open]').forEach(trigger=>trigger.addEventListener('click',()=>{const dialog=root.querySelector(`[data-kp-dialog="${trigger.dataset.kpOpen}"]`);if(!dialog)return;renderOrder(root,dialog);dialog.showModal();document.body.classList.add('kp-open');}));
     root.querySelectorAll('[data-kp-close]').forEach(button=>button.addEventListener('click',()=>closeDialog(button.closest('dialog'))));
     root.querySelectorAll('[data-kp-continue]').forEach(button=>button.addEventListener('click',()=>continuePayment(root,button.closest('dialog'),button)));
     root.querySelectorAll('[data-kp-field="region"]').forEach(select=>select.addEventListener('change',()=>renderOrder(root,select.closest('dialog'))));
     root.querySelectorAll('.kp-dialog').forEach(dialog=>{dialog.addEventListener('cancel',()=>document.body.classList.remove('kp-open'));dialog.addEventListener('click',event=>{if(event.target===dialog)closeDialog(dialog);});});
   });
 })();
+
 
 

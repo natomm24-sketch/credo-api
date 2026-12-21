@@ -38,14 +38,9 @@
         <h3>შეიყვანე საკონტაქტო ინფორმაცია</h3>
         <label><span>სახელი და გვარი *</span><input type="text" data-kp-field="name" autocomplete="name" placeholder="სახელი და გვარი *"></label>
         <label><span>ტელეფონის ნომერი *</span><span class="kp-phone"><b>GE +995</b><input type="tel" data-kp-field="phone" inputmode="tel" autocomplete="tel" placeholder="5XX XX XX XX"></span></label>
-        {% if method == 'split' or method == 'credo' %}<label><span>პირადი ნომერი *</span><input type="text" data-kp-field="personalNumber" inputmode="numeric" autocomplete="off" maxlength="11" placeholder="11-ნიშნა პირადი ნომერი"></label>{% endif %}
         <label><span>რეგიონი *</span><select data-kp-field="region"><option value="თბილისი">თბილისი</option><option>აჭარა</option><option>გურია</option><option>იმერეთი</option><option>კახეთი</option><option>მცხეთა-მთიანეთი</option><option>რაჭა-ლეჩხუმი და ქვემო სვანეთი</option><option>სამეგრელო-ზემო სვანეთი</option><option>სამცხე-ჯავახეთი</option><option>ქვემო ქართლი</option><option>შიდა ქართლი</option></select></label>
         <label><span>ზუსტი მისამართი *</span><textarea data-kp-field="address" autocomplete="street-address" placeholder="მისამართი *"></textarea></label>
         {% if method == 'cod' %}<div class="kp-courier-info" data-kp-courier-info></div>{% endif %}
-        {% if method == 'split' or method == 'credo' %}
-          <label class="kp-consent"><input type="checkbox" data-kp-consent><span>ვეთანხმები, რომ განაცხადისთვის მონაცემები უსაფრთხოდ გადაეცეს Credo Bank-ს.</span></label>
-          <div class="kp-otp" data-kp-otp hidden><h3>SMS კოდი</h3><p data-kp-otp-copy>შეიყვანე Credo Bank-ისგან მიღებული ერთჯერადი კოდი.</p><label><span>ერთჯერადი კოდი *</span><input type="text" data-kp-otp-code inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="SMS კოდი"></label></div>
-        {% endif %}
         <p class="kp-error" data-kp-error role="alert"></p>
       </div>
       <div class="kp-dialog__foot"><button type="button" data-kp-continue><b data-kp-continue-label>{% case method %}{% when 'card' %}ბარათით გადახდა{% when 'cod' %}მიწოდების 8₾ გადახდა{% when 'split' %}დაყავის გაგრძელება{% when 'credo' %}განვადების შევსება{% endcase %}</b><span>›</span></button></div>
@@ -53,5 +48,6 @@
   {% endfor %}
   <script type="application/json" data-kp-context>{% if payment_mode == 'cart' %}{"mode":"cart","cart":{{ cart | json }}}{% else %}{"mode":"product","product":{{ product | json }}}{% endif %}</script>
 </section>
+
 
 
