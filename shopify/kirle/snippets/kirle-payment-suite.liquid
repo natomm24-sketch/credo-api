@@ -1,0 +1,57 @@
+{%- assign payment_mode = mode | default: 'product' -%}
+{%- assign payment_id = 'KirlePay-' | append: payment_mode -%}
+<section class="kp-suite" id="{{ payment_id }}" data-kirle-payments data-mode="{{ payment_mode }}" data-kp-api-base="https://api.ezzy.ge/api/kirle/credo">
+  <div class="kp-title"><span>ან აირჩიე გადახდის მეთოდი</span><i></i></div>
+  <div class="kp-grid">
+    <button type="button" class="kp-method kp-method--wide kp-method--dark" data-kp-open="card">
+      <span class="kp-method__logo"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2"/><path d="M2.5 10h19"/></svg></span><span><b>ბარათით გადახდა</b><small>Visa · Mastercard</small></span><em>›</em>
+    </button>
+    <button type="button" class="kp-method kp-method--wide" data-kp-open="cod">
+      <span class="kp-method__logo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h11v10H3zM14 10h4l3 3v3h-7z"/><circle cx="7" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></svg></span><span><b>კურიერთან გადახდა</b><small>პროდუქტის მიღებისას</small></span><em>›</em>
+    </button>
+    <div class="kp-installment-title"><b>ონლაინ განვადება</b><small>ონლაინ განვადება 2 წუთში</small></div>
+    <button type="button" class="kp-method kp-method--installment" data-kp-open="split">
+      <span class="kp-method__logo"><img src="{{ 'kirle-bank-split.png' | asset_url }}" width="42" height="42" alt="Credo დაყავი"></span><span><b>დაყავი</b><small>8 თვემდე</small></span><em>›</em>
+    </button>
+    <button type="button" class="kp-method kp-method--installment" data-kp-open="credo">
+      <span class="kp-method__logo"><img src="{{ 'kirle-bank-credo.png' | asset_url }}" width="42" height="42" alt="კრედო ბანკი"></span><span><b>კრედო ბანკი</b><small>0% · 4 თვეზე</small></span><em>›</em>
+    </button>
+  </div>
+
+  {% assign methods = 'card,cod,split,credo' | split: ',' %}
+  {% for method in methods %}
+    <dialog class="kp-dialog" data-kp-dialog="{{ method }}" aria-label="გადახდის ფორმა">
+      <div class="kp-dialog__head">
+        <span class="kp-dialog__logo">
+          {% case method %}
+            {% when 'card' %}<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2"/><path d="M2.5 10h19"/></svg>
+            {% when 'cod' %}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h11v10H3zM14 10h4l3 3v3h-7z"/><circle cx="7" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></svg>
+            {% when 'split' %}<img src="{{ 'kirle-bank-split.png' | asset_url }}" width="36" height="36" alt="">
+            {% when 'credo' %}<img src="{{ 'kirle-bank-credo.png' | asset_url }}" width="36" height="36" alt="">
+          {% endcase %}
+        </span>
+        <h2>{% case method %}{% when 'card' %}ბარათით გადახდა{% when 'cod' %}კურიერთან გადახდა{% when 'split' %}Credo დაყავი{% when 'credo' %}კრედო ბანკი - განვადება{% endcase %}</h2>
+        <button type="button" data-kp-close aria-label="დახურვა">×</button>
+      </div>
+      <div class="kp-dialog__body">
+        <div class="kp-order" data-kp-order></div>
+        <h3>შეიყვანე საკონტაქტო ინფორმაცია</h3>
+        <label><span>სახელი და გვარი *</span><input type="text" data-kp-field="name" autocomplete="name" placeholder="სახელი და გვარი *"></label>
+        <label><span>ტელეფონის ნომერი *</span><span class="kp-phone"><b>GE +995</b><input type="tel" data-kp-field="phone" inputmode="tel" autocomplete="tel" placeholder="5XX XX XX XX"></span></label>
+        {% if method == 'split' or method == 'credo' %}<label><span>პირადი ნომერი *</span><input type="text" data-kp-field="personalNumber" inputmode="numeric" autocomplete="off" maxlength="11" placeholder="11-ნიშნა პირადი ნომერი"></label>{% endif %}
+        <label><span>რეგიონი *</span><select data-kp-field="region"><option value="თბილისი">თბილისი</option><option>აჭარა</option><option>გურია</option><option>იმერეთი</option><option>კახეთი</option><option>მცხეთა-მთიანეთი</option><option>რაჭა-ლეჩხუმი და ქვემო სვანეთი</option><option>სამეგრელო-ზემო სვანეთი</option><option>სამცხე-ჯავახეთი</option><option>ქვემო ქართლი</option><option>შიდა ქართლი</option></select></label>
+        <label><span>ზუსტი მისამართი *</span><textarea data-kp-field="address" autocomplete="street-address" placeholder="მისამართი *"></textarea></label>
+        {% if method == 'cod' %}<div class="kp-courier-info" data-kp-courier-info></div>{% endif %}
+        {% if method == 'split' or method == 'credo' %}
+          <label class="kp-consent"><input type="checkbox" data-kp-consent><span>ვეთანხმები, რომ განაცხადისთვის მონაცემები უსაფრთხოდ გადაეცეს Credo Bank-ს.</span></label>
+          <div class="kp-otp" data-kp-otp hidden><h3>SMS კოდი</h3><p data-kp-otp-copy>შეიყვანე Credo Bank-ისგან მიღებული ერთჯერადი კოდი.</p><label><span>ერთჯერადი კოდი *</span><input type="text" data-kp-otp-code inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="SMS კოდი"></label></div>
+        {% endif %}
+        <p class="kp-error" data-kp-error role="alert"></p>
+      </div>
+      <div class="kp-dialog__foot"><button type="button" data-kp-continue><b data-kp-continue-label>{% case method %}{% when 'card' %}ბარათით გადახდა{% when 'cod' %}მიწოდების 8₾ გადახდა{% when 'split' %}დაყავის გაგრძელება{% when 'credo' %}განვადების შევსება{% endcase %}</b><span>›</span></button></div>
+    </dialog>
+  {% endfor %}
+  <script type="application/json" data-kp-context>{% if payment_mode == 'cart' %}{"mode":"cart","cart":{{ cart | json }}}{% else %}{"mode":"product","product":{{ product | json }}}{% endif %}</script>
+</section>
+
+
