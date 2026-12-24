@@ -8,6 +8,7 @@ const { v4: uuidv4 } = require('uuid');
 const { sendMetaPurchase } = require('./meta-capi');
 const { createSmsOfficeClient } = require('./sms-office');
 const { registerKirleCredoRoutes } = require('./kirle-credo');
+const { registerKirleKeepzRoutes } = require('./kirle-keepz');
 const {
   deliveryDetails,
   deliveryNote,
@@ -105,6 +106,7 @@ app.use(express.urlencoded({ extended: false }));
 /* ===================== KIRLE + CREDO OPEN API ===================== */
 
 registerKirleCredoRoutes(app, { http: axios, env: process.env });
+registerKirleKeepzRoutes(app, { http: axios, env: process.env });
 
 /* ===================== EZZY PRODUCT REVIEWS ===================== */
 

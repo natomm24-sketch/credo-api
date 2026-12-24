@@ -1,6 +1,7 @@
 {%- assign payment_mode = mode | default: 'product' -%}
 {%- assign payment_id = 'KirlePay-' | append: payment_mode -%}
-<section class="kp-suite" id="{{ payment_id }}" data-kirle-payments data-mode="{{ payment_mode }}" data-kp-api-base="https://api.ezzy.ge/api/kirle/credo">
+<section class="kp-suite" id="{{ payment_id }}" data-kirle-payments data-mode="{{ payment_mode }}" data-kp-api-base="https://api.ezzy.ge/api/kirle/credo" data-kp-keepz-api="https://api.ezzy.ge/api/kirle/keepz/order">
+  <p data-kp-keepz-status role="status" hidden></p>
   <div class="kp-title"><span>ან აირჩიე გადახდის მეთოდი</span><i></i></div>
   <div class="kp-grid">
     <button type="button" class="kp-method kp-method--wide kp-method--dark" data-kp-open="card">
